@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import useAuth from "../hooks/useAuth";
+import { loginUser, registerUser } from "../services/authService";
 
 function Login() {
   const navigate = useNavigate();
@@ -13,9 +14,12 @@ function Login() {
     email: "",
     password: "",
     confirmPassword: "",
+    role: "Staff",
   });
 
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
     setFormData({
@@ -24,11 +28,18 @@ function Login() {
     });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setSuccess("");
 
-    const { name, email, password, confirmPassword } = formData;
+    const {
+      name,
+      email,
+      password,
+      confirmPassword,
+      role,
+    } = formData;
 
     if (!email || !password) {
       setError("Please enter your email and password.");
@@ -39,8 +50,6 @@ function Login() {
       setError("Password must contain at least 6 characters.");
       return;
     }
-
-    const users = JSON.parse(localStorage.getItem("users") || "[]");
 
     if (isRegister) {
       if (!name.trim()) {
@@ -53,52 +62,62 @@ function Login() {
         return;
       }
 
-      const existingUser = users.find(
-        (user) => user.email.toLowerCase() === email.toLowerCase()
-      );
-
-      if (existingUser) {
-        setError("This email is already registered. Please login.");
+      if (!["Manager", "Staff"].includes(role)) {
+        setError("Please select a valid role.");
         return;
       }
+    }
 
-      const newUser = {
-        name,
-        email,
-        password,
-        role: "Project Manager",
-      };
+    try {
+      setLoading(true);
 
-      users.push(newUser);
-      localStorage.setItem("users", JSON.stringify(users));
+      if (isRegister) {
+        await registerUser({
+          name,
+          email,
+          password,
+          role,
+        });
 
-      login({
-        name: newUser.name,
-        email: newUser.email,
-        role: newUser.role,
-      });
+        setSuccess("Registration successful! Please log in.");
 
-      navigate("/dashboard");
+        setIsRegister(false);
 
-    } else {
-      const existingUser = users.find(
-        (user) =>
-          user.email.toLowerCase() === email.toLowerCase() &&
-          user.password === password
-      );
+        setFormData({
+          name: "",
+          email,
+          password: "",
+          confirmPassword: "",
+          role: "Staff",
+        });
 
-      if (!existingUser) {
-        setError("Invalid email or password. Please register first.");
-        return;
+      } else {
+        const response = await loginUser({
+          email,
+          password,
+        });
+
+        const userData = response.user;
+        const token = response.token;
+
+        if (!userData || !token) {
+          throw new Error(
+            "Login response is missing user details or token."
+          );
+        }
+
+        login(userData, token);
+        navigate("/dashboard");
       }
 
-      login({
-        name: existingUser.name,
-        email: existingUser.email,
-        role: existingUser.role,
-      });
-
-      navigate("/dashboard");
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        err.message ||
+        "Something went wrong. Please try again."
+      );
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -160,7 +179,9 @@ function Login() {
 
           {isRegister && (
             <>
-              <label className="block mb-2">Confirm Password</label>
+              <label className="block mb-2">
+                Confirm Password
+              </label>
 
               <input
                 type="password"
@@ -170,6 +191,21 @@ function Login() {
                 onChange={handleChange}
                 className="w-full border border-gray-300 p-3 rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-green-600"
               />
+
+              {/* Role Selection */}
+              <label className="block mb-2">
+                Select Your Role
+              </label>
+
+              <select
+                name="role"
+                value={formData.role}
+                onChange={handleChange}
+                className="w-full border border-gray-300 p-3 rounded-lg mb-4 bg-white focus:outline-none focus:ring-2 focus:ring-green-600"
+              >
+                <option value="Staff">Staff</option>
+                <option value="Manager">Manager</option>
+              </select>
             </>
           )}
 
@@ -179,11 +215,22 @@ function Login() {
             </p>
           )}
 
+          {success && (
+            <p className="text-green-700 text-sm mb-4">
+              {success}
+            </p>
+          )}
+
           <button
             type="submit"
-            className="w-full bg-green-800 text-white p-3 rounded-lg hover:bg-green-900 transition font-semibold"
+            disabled={loading}
+            className="w-full bg-green-800 text-white p-3 rounded-lg hover:bg-green-900 transition font-semibold disabled:opacity-60"
           >
-            {isRegister ? "Create Account" : "Login"}
+            {loading
+              ? "Please wait..."
+              : isRegister
+              ? "Create Account"
+              : "Login"}
           </button>
 
         </form>
@@ -193,10 +240,13 @@ function Login() {
           {isRegister ? (
             <p className="text-gray-600">
               Already have an account?{" "}
+
               <button
+                type="button"
                 onClick={() => {
                   setIsRegister(false);
                   setError("");
+                  setSuccess("");
                 }}
                 className="text-green-800 font-bold hover:underline"
               >
@@ -206,10 +256,13 @@ function Login() {
           ) : (
             <p className="text-gray-600">
               New to GreenTrack?{" "}
+
               <button
+                type="button"
                 onClick={() => {
                   setIsRegister(true);
                   setError("");
+                  setSuccess("");
                 }}
                 className="text-green-800 font-bold hover:underline"
               >

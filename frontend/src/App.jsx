@@ -96,7 +96,7 @@ function App() {
             </DashboardLayout>
           }
         />
-
+      
         {/* Default Page */}
         <Route path="/" element={<Navigate to="/login" replace />} />
 
